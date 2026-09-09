@@ -331,15 +331,52 @@ function frenchNumberWordsInt(n) {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
-function amountToFrenchWordsFcfa(amount) {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return "";
-  const intPart = Math.round(n);
-  const words = frenchNumberWordsInt(intPart);
-  if (!words) return "";
-  return `${words} francs CFA`;
+function normalizeCurrencyCode(value) {
+  const code = String(value || "").trim().toUpperCase();
+  return code || "FCFA";
 }
 
+function amountToFrenchWords(amount, currency = "FCFA") {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return "";
+
+  const code = normalizeCurrencyCode(currency);
+  const negativePrefix = n < 0 ? "moins " : "";
+  const absoluteAmount = Math.abs(n);
+
+  if (code === "FCFA" || code === "XOF") {
+    const rounded = Math.round(absoluteAmount);
+    const words = frenchNumberWordsInt(rounded);
+    const unit = rounded === 1 ? "franc CFA" : "francs CFA";
+    return words ? `${negativePrefix}${words} ${unit}` : "";
+  }
+
+  const labels = {
+    EUR: { majorSingular: "euro", majorPlural: "euros", minorSingular: "centime", minorPlural: "centimes" },
+    USD: { majorSingular: "dollar US", majorPlural: "dollars US", minorSingular: "cent", minorPlural: "cents" },
+  }[code];
+
+  if (!labels) {
+    const rounded = Math.round(absoluteAmount);
+    const words = frenchNumberWordsInt(rounded);
+    return words ? `${negativePrefix}${words} ${code}` : "";
+  }
+
+  const totalMinorUnits = Math.round(absoluteAmount * 100);
+  const major = Math.floor(totalMinorUnits / 100);
+  const minor = totalMinorUnits % 100;
+  const majorWords = frenchNumberWordsInt(major);
+  const majorLabel = major === 1 ? labels.majorSingular : labels.majorPlural;
+  let result = `${majorWords} ${majorLabel}`;
+
+  if (minor > 0) {
+    const minorWords = frenchNumberWordsInt(minor);
+    const minorLabel = minor === 1 ? labels.minorSingular : labels.minorPlural;
+    result += ` et ${minorWords} ${minorLabel}`;
+  }
+
+  return `${negativePrefix}${result}`;
+}
 const TEMPLATE_CACHE = new Map();
 const LOGO_CACHE = new Map();
 const DEFAULT_LOGO_URL = "https://res.cloudinary.com/digitkbit/image/upload/v1744802840/logo_bdj4ks.png";
@@ -577,6 +614,7 @@ function drawReceptionSheet(doc, r, { isFinal, qrBuf, token, ref, logoBuf }) {
   const pageRight = doc.page.width - doc.page.margins.right;
   const pageTop = doc.page.margins.top;
   const pageBottom = doc.page.height - doc.page.margins.bottom;
+  const devise = normalizeCurrencyCode(r?.demandes_paiement?.devise);
 
   // Typo proche du rendu (Times)
   doc.font("Times-Roman").fontSize(12);
@@ -646,7 +684,7 @@ function drawReceptionSheet(doc, r, { isFinal, qrBuf, token, ref, logoBuf }) {
   y += 26;
 
   row("REFERENCE FACTURE :", r.reference_facture);
-  row("MONTANT:", r.montant != null ? `${asMoney(r.montant)} FCFA` : "");
+  row("MONTANT:", r.montant != null ? `${asMoney(r.montant)} ${devise}` : "");
   row("DATE DE RECEPTION:", asDate(r.date_reception));
 
   // Conforme à la commande ?
@@ -921,6 +959,7 @@ async function streamDemandePdfFromData(res, d, { forceFinal = false, forcedFina
   const lb = yesNoNaMarks(d.ligne_budgetaire_reponse, d.ligne_budgetaire_id ? true : null);
   const c4 = formatDafCritere4(d.daf_critere4);
 
+  const devise = normalizeCurrencyCode(d.devise);
   const montantBrut = Number(d.montant ?? 0);
   const montantNet = d.montant_net != null ? Number(d.montant_net) : montantBrut;
   const remiseType = String(d.remise_type || "").toLowerCase();
@@ -939,8 +978,9 @@ async function streamDemandePdfFromData(res, d, { forceFinal = false, forcedFina
 
   const vars = {
     company_logo_url: companyLogoDataUrl || companyLogoUrl,
+    devise,
     montant: asMoney(montantNet),
-    montant_lettres: amountToFrenchWordsFcfa(montantNet),
+    montant_lettres: amountToFrenchWords(montantNet, devise),
     montant_brut: asMoney(montantBrut),
     remise_label: remiseType ? remiseLabel : "",
     remise_montant: remiseType ? asMoney(remiseMontant) : "",
@@ -1203,4 +1243,8 @@ module.exports = {
   streamDemandePdfFromData,
   streamReceptionPdf,
   streamReceptionPdfFromData,
+  __testables: {
+    normalizeCurrencyCode,
+    amountToFrenchWords,
+  },
 };

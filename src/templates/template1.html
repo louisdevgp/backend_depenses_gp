@@ -339,7 +339,7 @@
             >
           </div>
 
-          CNI/Mle + Entreprise (à la main, deux segments)
+          <!-- CNI/Mle + Entreprise (à la main, deux segments) -->
           <div class="row split">
             <span class="label">N° CNI / Mle :</span>
             <span class="dotline"><span class="value"></span></span>
@@ -366,18 +366,18 @@
                   {{#has_remise}}
                     <div style="display:flex; justify-content: space-between; gap: 12px;">
                       <div style="font-size: 12px; color: #5a5a5a;">Montant brut</div>
-                      <div style="font-size: 12px; color: #1a3d7c; font-weight: 600;">{{montant_brut}} FCFA</div>
+                      <div style="font-size: 12px; color: #1a3d7c; font-weight: 600;">{{montant_brut}} {{devise}}</div>
                     </div>
                     <div style="display:flex; justify-content: space-between; gap: 12px;">
                       <div style="font-size: 12px; color: #5a5a5a;">{{remise_label}}</div>
-                      <div style="font-size: 12px; color: #c0392b; font-weight: 600;">- {{remise_montant}} FCFA</div>
+                      <div style="font-size: 12px; color: #c0392b; font-weight: 600;">- {{remise_montant}} {{devise}}</div>
                     </div>
                     <div style="height: 1px; background: rgba(26,61,124,0.2); margin: 6px 0;"></div>
-                    <div style="font-size: 18px; font-weight: bold; color: #1a3d7c;">{{montant_net}} FCFA</div>
+                    <div style="font-size: 18px; font-weight: bold; color: #1a3d7c;">{{montant_net}} {{devise}}</div>
                   {{/has_remise}}
 
                   {{^has_remise}}
-                    {{montant}} FCFA
+                    {{montant}} {{devise}}
                   {{/has_remise}}
                 </td>
               </tr>
