@@ -1,21 +1,6 @@
 const authService = require("../services/auth.services");
 const { created, ok } = require("../utils/response");
 
-async function register(req, res) {
-  try {
-    const { body } = req.validated;
-    const result = await authService.register(body);
-    console.log("User registered:", result);
-    return created(res, result, "User registered");
-  } catch (e) {
-    console.error("Error in register:", e);
-    if (e.message === "EMAIL_ALREADY_USED") {
-      return res.status(409).json({ success: false, message: "Email already used" });
-    }
-    return res.status(500).json({ success: false, message: "Server error" });
-  }
-}
-
 async function login(req, res) {
   try {
     const { body } = req.validated;
@@ -76,4 +61,4 @@ async function changePassword(req, res) {
   }
 }
 
-module.exports = { register, login, forgotPassword, resetPassword, changePassword };
+module.exports = { login, forgotPassword, resetPassword, changePassword };

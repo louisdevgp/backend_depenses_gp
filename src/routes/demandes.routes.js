@@ -5,9 +5,10 @@ const requireWeeklyOtp = require("../middlewares/requireWeeklyOtp.middleware");
 const upload = require("../middlewares/upload.middleware");
 const ctrl = require("../controllers/demandes.controllers");
 const P = require("../constants/permissions");
+const requireSignatureFlow = require("../middlewares/requireSignatureFlow.middleware");
 
 // CRUD
-router.post("/", auth, requirePermission([P.DEMANDE_CREATE, P.DEMANDE_CREATE_FOR_AGENT]), ctrl.create);
+router.post("/", auth, requireSignatureFlow, requirePermission([P.DEMANDE_CREATE, P.DEMANDE_CREATE_FOR_AGENT]), ctrl.create);
 router.post(
   "/signature/start",
   auth,

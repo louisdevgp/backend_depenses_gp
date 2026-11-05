@@ -1,6 +1,7 @@
 ﻿const service = require("../services/validation.services");
 const prisma = require("../config/prisma");
 const firma = require("../services/firma.services");
+const demandesService = require("../services/demandes.services");
 
 function toNumber(value) {
   const n = Number(value);
@@ -240,7 +241,20 @@ exports.cancelStep = async (req, res) => {
   }
 };
 
+// Les routes de lecture par demande exigent le droit de voir la demande (même règle que GET /demandes/:id).
+async function assertCanReadDemandeOrRespond(req, res, demandeIdOrUuid) {
+  try {
+    await demandesService.assertCanReadDemandeByIdOrUuid(req.user, demandeIdOrUuid);
+    return true;
+  } catch (e) {
+    const status = Number(e?.statusCode) === 404 ? 404 : 403;
+    res.status(status).json({ success: false, message: status === 404 ? "Demande introuvable" : "Accès refusé" });
+    return false;
+  }
+}
+
 exports.listByDemande = async (req, res) => {
+  if (!(await assertCanReadDemandeOrRespond(req, res, req.params.demandeId))) return;
   const data = await service.getStepsByDemande(req.params.demandeId);
   res.json({ success: true, data });
 };
@@ -257,10 +271,13 @@ exports.validationHistory = async (req, res) => {
 
 exports.getByUuid = async (req, res) => {
   const data = await service.getByUuid(req.params.uuid);
+  const demandeId = data?.demande_id ?? data?.demandes_paiement?.id;
+  if (data && demandeId != null && !(await assertCanReadDemandeOrRespond(req, res, demandeId))) return;
   res.json({ success: true, data });
 };
 
 exports.getValidationsDoneBydemande = async (req, res) => {
+  if (!(await assertCanReadDemandeOrRespond(req, res, req.params.demandeUuid))) return;
   const data = await service.getValidationsDoneBydemande(req.params.demandeUuid);
   res.json({ success: true, data });
 };

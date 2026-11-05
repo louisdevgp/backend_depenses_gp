@@ -5,6 +5,7 @@ const { signAccessToken, signRefreshToken } = require("./token.services");
 const { randomUUID: uuidv4 } = crypto;
 const { sendMail, getTransporter } = require("../config/mailer");
 const { resolveFrontendBaseUrl } = require("../utils/frontendUrl");
+const { isDevTokenExposureEnabled } = require("../utils/devFlags");
 
 function generateResetToken() {
   return crypto.randomBytes(32).toString("hex");
@@ -14,47 +15,11 @@ function hashToken(token) {
   return crypto.createHash("sha256").update(String(token)).digest("hex");
 }
 
-
-async function register({ email, password, nom, prenom, agent }) {
-  const existing = await prisma.users.findUnique({ where: { email } });
-  if (existing) throw new Error("EMAIL_ALREADY_USED");
-
-  const password_hash = await hashPassword(password);
-
-  // Transaction: user + agent (optionnel) + rôle DEMANDEUR par défaut (optionnel)
-  const created = await prisma.$transaction(async (tx) => {
-    const user = await tx.users.create({
-      data: { uuid: uuidv4(), email, password_hash, nom, prenom },
-    });
-
-    if (agent) {
-      await tx.agents.create({
-        data: {
-          uuid: uuidv4(),
-          user_id: user.id,
-          nom: agent.nom,
-          prenom: agent.prenom,
-          matricule: agent.matricule || null,
-          direction_id: agent.direction_id || null,
-          departement_id: agent.departement_id || null,
-          service_id: agent.service_id || null,
-        },
-      });
-    }
-
-    return user;
-  });
-
-  const accessToken = signAccessToken({ userId: created.id, email: created.email });
-  const refreshToken = signRefreshToken({ userId: created.id });
-
-  return { user: created, accessToken, refreshToken };
-}
-
 async function login({ email, password }) {
   const emailValue = String(email || "").trim();
   let user = await prisma.users.findFirst({
     where: { email: emailValue },
+    omit: { password_hash: false },
     include: {
       user_roles: { include: { roles: true } },
       agents: true,
@@ -68,6 +33,7 @@ async function login({ email, password }) {
       if (rowId) {
         user = await prisma.users.findUnique({
           where: { id: rowId },
+          omit: { password_hash: false },
           include: {
             user_roles: { include: { roles: true } },
             agents: true,
@@ -101,16 +67,20 @@ async function login({ email, password }) {
   }
   if (!ok) throw new Error("INVALID_CREDENTIALS");
 
+  // last_login_at == null signifie "mot de passe temporaire à changer" (création / reset admin).
+  // On ne le renseigne PAS ici tant que le mot de passe n'a pas été changé : sinon il suffirait
+  // de se reconnecter une seconde fois pour échapper au changement obligatoire.
   const isFirstLogin = user.last_login_at == null;
 
-  // audit: track last login timestamp
-  try {
-    await prisma.users.update({
-      where: { id: user.id },
-      data: { last_login_at: new Date() },
-    });
-  } catch {
-    // ignore audit update errors
+  if (!isFirstLogin) {
+    try {
+      await prisma.users.update({
+        where: { id: user.id },
+        data: { last_login_at: new Date() },
+      });
+    } catch {
+      // ignore audit update errors
+    }
   }
 
   const accessToken = signAccessToken({
@@ -142,6 +112,7 @@ async function login({ email, password }) {
 async function changePassword(userId, { oldPassword, newPassword }) {
   const user = await prisma.users.findUnique({
     where: { id: Number(userId) },
+    omit: { password_hash: false },
     include: {
       user_roles: { include: { roles: true } },
       agents: true,
@@ -158,7 +129,8 @@ async function changePassword(userId, { oldPassword, newPassword }) {
 
   await prisma.users.update({
     where: { id: user.id },
-    data: { password_hash },
+    // last_login_at renseigné = mot de passe temporaire levé (voir login)
+    data: { password_hash, last_login_at: new Date() },
   });
 
   const accessToken = signAccessToken({
@@ -231,8 +203,9 @@ async function forgotPassword({ email }) {
     console.warn("[auth] forgot-password email failed:", String(e?.message || e));
   });
 
-  // Dev convenience: if mailer not configured, return token
-  if (String(process.env.NODE_ENV || "").toLowerCase() !== "production") {
+  // Dev uniquement : si le mailer n'est pas configuré, renvoyer le token.
+  // Opt-in explicite (AUTH_DEV_EXPOSE_TOKENS=1) : un NODE_ENV oublié en prod ne doit pas suffire.
+  if (isDevTokenExposureEnabled()) {
     const t = getTransporter();
     if (!t) return { sent: true, token };
   }
@@ -300,5 +273,5 @@ async function resetPassword({ token, newPassword }) {
   return { reset: true };
 }
 
-module.exports = { register, login, forgotPassword, resetPassword, changePassword };
+module.exports = { login, forgotPassword, resetPassword, changePassword };
 

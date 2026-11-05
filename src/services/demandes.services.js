@@ -189,8 +189,8 @@ async function assertCanEditDemande({ user, demande, action = "Modification", al
   if (demandeurUserId != null) {
     const isOwnerByUserId = Number(demandeurUserId) === Number(actorUserId);
     const isOwnerByAgentId = Number(demande.demandeur_id) === Number(agent.id);
-    const isOwnerByUserIdFallback = Number(demande.demandeur_id) === Number(actorUserId);
-    if (isOwnerByUserId || isOwnerByAgentId || isOwnerByUserIdFallback) {
+    // demandeur_id est un id AGENT : ne jamais le comparer à un id utilisateur.
+    if (isOwnerByUserId || isOwnerByAgentId) {
       return {
         agent,
         isAdmin: false,
@@ -748,13 +748,12 @@ function assertCanReadDemande({ demande, user, agent }) {
   const isOwnerByAgentId = Number(demande.demandeur_id) === Number(agent?.id);
   const isOwnerByUserId =
     agentUserId != null && demandeurUserId != null && Number(demandeurUserId) === Number(agentUserId);
-  const isOwnerByUserIdFallback =
-    agentUserId != null && Number(demande.demandeur_id) === Number(agentUserId);
+  // demandeur_id / created_by_id sont des ids AGENT : ne jamais les comparer à un id utilisateur.
   const isCreatorByAgentId = demande?.created_by_id != null && Number(demande.created_by_id) === Number(agent?.id);
   const isCreatorByUserId =
     agentUserId != null && createdByUserId != null && Number(createdByUserId) === Number(agentUserId);
 
-  if (isOwnerByAgentId || isOwnerByUserId || isOwnerByUserIdFallback || isCreatorByAgentId || isCreatorByUserId) {
+  if (isOwnerByAgentId || isOwnerByUserId || isCreatorByAgentId || isCreatorByUserId) {
     return true;
   }
   if (
@@ -841,11 +840,14 @@ function assertCanReadDemande({ demande, user, agent }) {
 exports.assertCanReadDemandeByIdOrUuid = async (user, idOrUuid) => {
   const where = isNumericId(idOrUuid) ? { id: Number(idOrUuid) } : { uuid: String(idOrUuid) };
 
+  // Mêmes données que getOne() pour que la règle de lecture soit identique
+  // (valideurs via validation_steps, destinataire d'un retour quand statut = a_modifier).
   const demande = await prisma.demandes_paiement.findFirst({
     where: { ...where, deleted_at: null },
     select: {
       id: true,
       uuid: true,
+      statut: true,
       demandeur_id: true,
       created_by_id: true,
       acheteur_id: true,
@@ -854,12 +856,18 @@ exports.assertCanReadDemandeByIdOrUuid = async (user, idOrUuid) => {
       service_id: true,
       agents_demandes_paiement_demandeur_idToagents: { select: { user_id: true } },
       agents_demandes_paiement_created_by_idToagents: { select: { user_id: true } },
+      validation_steps: { orderBy: { level: "asc" } },
     },
   });
 
   const agent = await getAgentFromUser(user);
   try {
-    assertCanReadDemande({ demande, user, agent });
+    const returnWorkflow = demande ? await buildReturnWorkflowContext({ user, agent, demande }) : null;
+    assertCanReadDemande({
+      demande: demande ? { ...demande, return_workflow: returnWorkflow } : demande,
+      user,
+      agent,
+    });
   } catch (err) {
     if (err?.statusCode === 403 && hasPermission(user, "PAIEMENT_GET") && demande?.id) {
       const paiementCount = await prisma.paiements.count({
@@ -1852,9 +1860,13 @@ exports.listMyDemandes = async (user) => {
   });
 };
 
-exports.listByDemandeur = async (demandeurId) => {
+exports.listByDemandeur = async (user, demandeurId) => {
+  // Même périmètre de visibilité que la liste globale (pas d'accès à des demandes hors périmètre).
+  const agent = await getAgentFromUser(user);
+  const accessWhere = buildDemandeAccessWhere({ user, agent });
+  const baseWhere = { deleted_at: null, demandeur_id: Number(demandeurId) };
   return prisma.demandes_paiement.findMany({
-    where: { deleted_at: null, demandeur_id: Number(demandeurId) },
+    where: accessWhere ? { AND: [baseWhere, accessWhere] } : baseWhere,
     orderBy: { created_at: "desc" },
     include: {
       agents_demandes_paiement_acheteur_idToagents: { include: { users: true, roles: true } },

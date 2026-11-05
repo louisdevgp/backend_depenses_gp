@@ -260,9 +260,10 @@ async function computeAchatPendingCount(userId) {
 function initRealtime(httpServer) {
   if (io) return io;
 
+  const { corsOrigin } = require("./config/cors");
   io = new Server(httpServer, {
     cors: {
-      origin: "*",
+      origin: corsOrigin,
       methods: ["GET", "POST"],
       credentials: true,
     },

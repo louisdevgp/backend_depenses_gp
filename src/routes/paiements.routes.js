@@ -4,8 +4,9 @@ const ctrl = require("../controllers/paiements.controllers");
 const requirePermission = require("../middlewares/requirePermission.middleware");
 const requireWeeklyOtp = require("../middlewares/requireWeeklyOtp.middleware");
 const P = require("../constants/permissions");
+const requireSignatureFlow = require("../middlewares/requireSignatureFlow.middleware");
 
-router.post("/pay", requireAuth, requirePermission(P.PAIEMENT_CREATE), ctrl.create);
+router.post("/pay", requireAuth, requireSignatureFlow, requirePermission(P.PAIEMENT_CREATE), ctrl.create);
 router.post("/signature/start", requireAuth, requirePermission(P.PAIEMENT_CREATE), requireWeeklyOtp, ctrl.startSignature);
 router.post("/signature/complete", requireAuth, requirePermission(P.PAIEMENT_CREATE), ctrl.completeSignature);
 router.get("/", requireAuth, requirePermission(P.PAIEMENT_LIST), ctrl.list);

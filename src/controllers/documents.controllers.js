@@ -1,4 +1,6 @@
 const documentsService = require("../services/documents.services");
+const demandesService = require("../services/demandes.services");
+const receptionsService = require("../services/receptions.services");
 const prisma = require("../config/prisma");
 // const { serializeBigInt } = require("../utils/jsonBigInt.utils");
 const { jsonSafe } = require("../utils/jsonSafe");
@@ -118,7 +120,7 @@ async function hasDelegatedRoleForDemande({ agentId, demandeOrg, allowedRoles })
   return false;
 }
 
-async function assertCanMutateDemandeContext({ userId, agentId = null, demandeId, actionLabel }) {
+async function assertCanMutateDemandeContext({ user = null, userId, agentId = null, demandeId, actionLabel }) {
   if (!userId) return { ok: false, status: 401, message: "Unauthorized" };
   if (!demandeId) return { ok: false, status: 400, message: "demande_id introuvable" };
 
@@ -149,7 +151,10 @@ async function assertCanMutateDemandeContext({ userId, agentId = null, demandeId
   if (!demande) return { ok: false, status: 404, message: "Demande introuvable" };
 
   const effectiveRoles = await getEffectiveRoleNames(userId, agentId);
-  if (hasAnyRole(effectiveRoles, DOCUMENT_UPLOAD_ROLES)) return { ok: true };
+  // Le rôle ne suffit pas : il faut aussi voir la demande (un DIRECTEUR n'agit que sur son périmètre).
+  if (hasAnyRole(effectiveRoles, DOCUMENT_UPLOAD_ROLES) && user && (await canReadDocumentContext(user, { demandeId }))) {
+    return { ok: true };
+  }
 
   const isAssignedAcheteur =
     agentId != null &&
@@ -287,6 +292,7 @@ exports.uploadMany = async (req, res) => {
 
     const demandeIdForAuth = await resolveDemandeIdFromBody(req.body);
     const authz = await assertCanMutateDemandeContext({
+      user: req.user,
       userId,
       agentId: agent.id,
       demandeId: demandeIdForAuth,
@@ -382,9 +388,51 @@ exports.uploadMany = async (req, res) => {
   }
 };
 
+// Lecture d'un document = droit de lire la demande (ou la réception) à laquelle il est rattaché.
+// Réutilise les règles de visibilité existantes de demandes/réceptions (pas de règle parallèle).
+async function canReadDocumentContext(user, { demandeId = null, receptionId = null }) {
+  if (demandeId) {
+    try {
+      await demandesService.assertCanReadDemandeByIdOrUuid(user, demandeId);
+      return true;
+    } catch (err) {
+      if (err?.statusCode !== 403 && err?.statusCode !== 404) throw err;
+    }
+  }
+  if (receptionId) {
+    try {
+      await receptionsService.assertCanReadReception(receptionId, user);
+      return true;
+    } catch (err) {
+      if (err?.statusCode !== 403 && err?.statusCode !== 404) throw err;
+    }
+  }
+  return false;
+}
+
+async function assertCanReadDocument(user, doc) {
+  const demandeId = await resolveDemandeIdFromDoc(doc);
+  return canReadDocumentContext(user, { demandeId, receptionId: doc?.reception_id || null });
+}
+
 exports.list = async (req, res) => {
   try {
-    const docs = await documentsService.listDocuments(req.query); 
+    const q = req.query || {};
+    const demandeId = isNumericId(q.demande_id)
+      ? Number(q.demande_id)
+      : await resolveDemandeIdFromBody({ reception_id: q.reception_id, paiement_id: q.paiement_id });
+    const receptionId = isNumericId(q.reception_id) ? Number(q.reception_id) : null;
+
+    // Pas de liste globale : un filtre de rattachement est obligatoire (sauf ADMIN).
+    if (!demandeId && !receptionId) {
+      if (!(await isAdminUserId(req.user?.userId))) {
+        return res.status(400).json({ success: false, message: "Filtre demande_id, reception_id ou paiement_id requis" });
+      }
+    } else if (!(await canReadDocumentContext(req.user, { demandeId, receptionId }))) {
+      return res.status(403).json({ success: false, message: "Accès refusé" });
+    }
+
+    const docs = await documentsService.listDocuments(q);
     res.json({ success: true, data: jsonSafe(docs) });
   } catch (e) {
     return res.status(400).json({ success: false, message: e.message });
@@ -392,11 +440,14 @@ exports.list = async (req, res) => {
 
 };
 
-exports.getById = async (req, res) => { 
+exports.getById = async (req, res) => {
   try {
     const doc = await documentsService.getDocumentById(req.params.id);
     if (!doc) {
       return res.status(404).json({ success: false, message: "Document not found" });
+    }
+    if (!(await assertCanReadDocument(req.user, doc))) {
+      return res.status(403).json({ success: false, message: "Accès refusé" });
     }
     res.json({ success: true, data: jsonSafe(doc) });
   } catch (e) {
@@ -409,6 +460,9 @@ exports.download = async (req, res) => {
     const doc = await documentsService.getDocumentById(req.params.id);
     if (!doc) {
       return res.status(404).json({ success: false, message: "Document not found" });
+    }
+    if (!(await assertCanReadDocument(req.user, doc))) {
+      return res.status(403).json({ success: false, message: "Accès refusé" });
     }
 
     const url = String(doc.url || "");
@@ -425,12 +479,18 @@ exports.download = async (req, res) => {
       return res.status(404).json({ success: false, message: "Fichier introuvable sur le serveur" });
     }
 
-    const contentType = doc.format || "application/octet-stream";
-    res.setHeader("Content-Type", contentType);
-    // inline => preview dans le navigateur, mais telechargeable
+    // Type déterminé par le serveur à partir de l'extension stockée (jamais le type déclaré par le client).
+    // Seuls PDF et images sont affichables en ligne ; tout le reste part en téléchargement brut.
+    const SAFE_INLINE_TYPES = { ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
+    const ext = path.extname(filename).toLowerCase();
+    const inlineType = SAFE_INLINE_TYPES[ext];
+    const safeName = String(doc.nom_fichier || filename).replace(/["\r\n]/g, "");
+
+    res.setHeader("Content-Type", inlineType || "application/octet-stream");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
-      `inline; filename="${String(doc.nom_fichier || filename).replace(/\"/g, "")}"`
+      `${inlineType ? "inline" : "attachment"}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
     );
 
     return res.sendFile(filePath);
@@ -455,6 +515,7 @@ exports.remove = async (req, res) => {
 
     const demandeIdForAuth = await resolveDemandeIdFromDoc(doc);
     const authz = await assertCanMutateDemandeContext({
+      user: req.user,
       userId,
       agentId,
       demandeId: demandeIdForAuth,

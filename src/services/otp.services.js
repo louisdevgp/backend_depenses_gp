@@ -2,6 +2,11 @@ const crypto = require("crypto");
 const bcrypt = require("bcrypt");
 const prisma = require("../config/prisma");
 const { sendMail } = require("../config/mailer");
+const { isDevTokenExposureEnabled } = require("../utils/devFlags");
+
+// Nombre d'essais faux tolérés par code OTP avant invalidation (anti brute-force).
+const OTP_MAX_ATTEMPTS = Number(process.env.OTP_MAX_ATTEMPTS || 5);
+const otpFailedAttempts = new Map(); // otp_tokens.id -> nb d'échecs (mémoire process)
 
 const OTP_EXPIRY_MINUTES = Number(process.env.OTP_EXPIRY_MINUTES || 10);
 const OTP_WEEKLY_DAYS = Number(process.env.OTP_WEEKLY_DAYS || 7);
@@ -136,7 +141,7 @@ async function generateOtp(userId) {
 
   return {
     sent: true,
-    ...(mailResult?.skipped && String(process.env.NODE_ENV || "").toLowerCase() !== "production" ? { code } : {}),
+    ...(mailResult?.skipped && isDevTokenExposureEnabled() ? { code } : {}),
   };
 }
 
@@ -156,8 +161,16 @@ async function verifyOtp(userId, code) {
 
   const match = await bcrypt.compare(code, token.code_hash);
   if (!match) {
-    return { success: false, reason: "Code incorrect" };
+    const failures = (otpFailedAttempts.get(token.id) || 0) + 1;
+    if (failures >= OTP_MAX_ATTEMPTS) {
+      otpFailedAttempts.delete(token.id);
+      await invalidateOtpToken(token.id);
+      return { success: false, reason: "Trop d'essais incorrects. Demandez un nouveau code." };
+    }
+    otpFailedAttempts.set(token.id, failures);
+    return { success: false, reason: `Code incorrect (${OTP_MAX_ATTEMPTS - failures} essai(s) restant(s))` };
   }
+  otpFailedAttempts.delete(token.id);
 
   await prisma.$transaction([
     prisma.otp_tokens.update({

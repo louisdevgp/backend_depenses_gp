@@ -4,9 +4,10 @@ const requirePermission = require("../middlewares/requirePermission.middleware")
 const requireWeeklyOtp = require("../middlewares/requireWeeklyOtp.middleware");
 const c = require("../controllers/receptions.controllers");
 const P = require("../constants/permissions");
+const requireSignatureFlow = require("../middlewares/requireSignatureFlow.middleware");
 
 // CRUD
-router.post("/", auth, requirePermission(P.RECEPTION_CREATE), c.create);
+router.post("/", auth, requireSignatureFlow, requirePermission(P.RECEPTION_CREATE), c.create);
 router.post("/signature/start", auth, requirePermission(P.RECEPTION_CREATE), requireWeeklyOtp, c.startSignature);
 router.post("/signature/complete", auth, requirePermission(P.RECEPTION_CREATE), c.completeSignature);
 router.get("/", auth, requirePermission([P.RECEPTION_LIST_SELF, P.RECEPTION_LIST_ALL, P.RECEPTION_LIST]), c.list);
@@ -17,8 +18,8 @@ router.put("/:id", auth, requirePermission(P.RECEPTION_UPDATE), c.update);
 router.delete("/:id", auth, requirePermission(P.RECEPTION_DELETE), c.remove);
 
 // Visas
-router.post("/:id/visa-directeur", auth, requirePermission(P.RECEPTION_VISA_DIRECTEUR), c.visaDirecteur);
-router.post("/:id/visa-daf", auth, requirePermission(P.RECEPTION_VISA_DAF), c.visaDaf);
+router.post("/:id/visa-directeur", auth, requireSignatureFlow, requirePermission(P.RECEPTION_VISA_DIRECTEUR), c.visaDirecteur);
+router.post("/:id/visa-daf", auth, requireSignatureFlow, requirePermission(P.RECEPTION_VISA_DAF), c.visaDaf);
 router.post(
   "/:id/visa-directeur/signature/start",
   auth,

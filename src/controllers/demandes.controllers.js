@@ -54,7 +54,7 @@ exports.listMine = async (req, res) => {
 exports.listByDemandeur = async (req, res) => {
   try {
     const demandeurId = Number(req.params.demandeurId);
-    const result = await service.listByDemandeur(demandeurId);
+    const result = await service.listByDemandeur(req.user, demandeurId);
     return res.json({ success: true, data: result });
   } catch (e) {
     return res.status(400).json({ success: false, message: e.message });

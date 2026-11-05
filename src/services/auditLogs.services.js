@@ -1,5 +1,4 @@
-const { PrismaClient } = require("@prisma/client");
-const prisma = new PrismaClient();
+const prisma = require("../config/prisma");
 const { randomUUID: uuidv4 } = require("crypto");
 
 async function logAudit({ userId, entity_type, entity_id, action, old_value, new_value }) {
@@ -25,7 +24,7 @@ async function listAudit(filters = {}) {
   return prisma.audit_logs.findMany({
     where,
     orderBy: [{ created_at: "desc" }],
-    take: filters.take ? Number(filters.take) : 100,
+    take: Math.min(Math.max(Number(filters.take) || 100, 1), 500),
   });
 }
 

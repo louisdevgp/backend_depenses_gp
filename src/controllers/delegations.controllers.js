@@ -1,5 +1,4 @@
-const { PrismaClient } = require("@prisma/client");
-const prisma = new PrismaClient();
+const prisma = require("../config/prisma");
 const notifications = require("../services/notifications.services");
 const { randomUUID: uuidv4 } = require("crypto");
 const { canManageDelegation } = require("../utils/delegationPermissions.utils");
