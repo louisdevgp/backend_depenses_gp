@@ -12,3 +12,8 @@ tmp/
 
 # Binaires locaux
 ngrok.exe
+.env.*
+.env.pentest
+*.pem
+*.key
+securite/rapports/

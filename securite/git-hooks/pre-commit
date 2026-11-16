@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Greenpay - routine securite avant chaque commit (installee par securite/installer.sh)
+RACINE=$(git rev-parse --show-toplevel) || exit 1
+cd "$RACINE" || exit 1
+[ -f securite/config.sh ] && . securite/config.sh
+
+# 1. Controles automatiques
+if ! bash securite/check-rapide.sh; then
+  echo
+  echo "Commit refuse par les controles de securite."
+  exit 1
+fi
+
+# 2. Revue IA obligatoire (marqueur ecrit par /securite-commit pour ce contenu exact)
+if [ "${REVUE_IA_OBLIGATOIRE:-1}" = 1 ]; then
+  if [ "${SECURITE_URGENCE:-0}" = 1 ]; then
+    echo "!!! Revue IA sautee (SECURITE_URGENCE=1) - a regulariser avec /securite-release avant la mise en prod"
+    exit 0
+  fi
+  # installation / mise a jour du kit seul : pas de revue IA necessaire
+  if ! git diff --cached --name-only | grep -Ev '^(securite/|\.claude/|CLAUDE\.md$|\.gitignore$|\.gitattributes$)' | grep -q .; then
+    exit 0
+  fi
+  M="$(git rev-parse --git-dir)/securite-revue-ok"
+  T=$(git write-tree)
+  if [ ! -f "$M" ] || [ "$(cat "$M")" != "$T" ]; then
+    echo
+    echo "Commit refuse : la revue de securite IA n'a pas valide ce contenu."
+    echo "-> Dans Claude Code, lance : /securite-commit"
+    echo "   (si tu as modifie ou ajoute des fichiers depuis la revue, relance-la)"
+    exit 1
+  fi
+fi
+exit 0

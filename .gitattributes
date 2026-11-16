@@ -1,0 +1,2 @@
+securite/*.sh text eol=lf
+securite/git-hooks/* text eol=lf
