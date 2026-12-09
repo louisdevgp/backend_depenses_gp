@@ -3,6 +3,7 @@ const auth = require("../middlewares/auth.middleware");
 const requirePermission = require("../middlewares/requirePermission.middleware");
 const P = require("../constants/permissions");
 const upload = require("../middlewares/upload.middleware");
+const { uploadLimiter } = require("../middlewares/rateLimit.middleware");
 const c = require("../controllers/documents.controllers");
 
 // Charge le profil de permissions (req.user.permissions / roles) utilisé par les contrôles
@@ -22,7 +23,8 @@ const READ_DOCUMENT_PERMISSIONS = [
   P.RECEPTION_LIST_ALL,
 ].filter(Boolean);
 
-router.post("/upload", auth, requirePermission(READ_DOCUMENT_PERMISSIONS), upload.array("files", 10), c.uploadMany);
+// Ordre : authentification → droits → limite de débit → upload (validé, sans fichier orphelin) → contrôleur.
+router.post("/upload", auth, requirePermission(READ_DOCUMENT_PERMISSIONS), uploadLimiter, upload.array("files", 10), c.uploadMany);
 router.get("/", auth, requirePermission(READ_DOCUMENT_PERMISSIONS), c.list);
 router.get("/:id/download", auth, requirePermission(READ_DOCUMENT_PERMISSIONS), c.download);
 router.get("/:id", auth, requirePermission(READ_DOCUMENT_PERMISSIONS), c.getById);

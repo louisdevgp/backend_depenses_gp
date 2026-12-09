@@ -3,6 +3,7 @@ const auth = require("../middlewares/auth.middleware");
 const requirePermission = require("../middlewares/requirePermission.middleware");
 const requireWeeklyOtp = require("../middlewares/requireWeeklyOtp.middleware");
 const upload = require("../middlewares/upload.middleware");
+const { uploadLimiter } = require("../middlewares/rateLimit.middleware");
 const ctrl = require("../controllers/demandes.controllers");
 const P = require("../constants/permissions");
 const requireSignatureFlow = require("../middlewares/requireSignatureFlow.middleware");
@@ -64,6 +65,7 @@ router.post(
   "/:idOrUuid/achat/confirm",
   auth,
   requirePermission(P.DEMANDE_LIST_ASSIGNED_ACHETEUR),
+  uploadLimiter,
   upload.array("files", 10),
   ctrl.confirmAchat
 );

@@ -4,7 +4,6 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
-const multer = require("multer");
 const { corsOrigin } = require("./config/cors");
 
 const app = express();
@@ -37,34 +36,8 @@ app.use("/api", require("./routes"));
 
 app.get("/health", (req, res) => res.json({ ok: true }));
 
-// Error handler (JSON only, including multer errors)
-app.use((err, _req, res, _next) => {
-  if (!err) return res.status(500).json({ success: false, message: "Erreur serveur" });
-
-  if (err instanceof multer.MulterError) {
-    const msg =
-      err.code === "LIMIT_FILE_SIZE"
-        ? "Fichier trop volumineux (20MB max)"
-        : err.message || "Erreur upload fichier";
-    return res.status(400).json({ success: false, message: msg });
-  }
-
-  // Erreurs Prisma / internes : ne jamais renvoyer le détail technique au client.
-  const isPrismaError = String(err.name || "").startsWith("PrismaClient") || /^P\d{4}$/.test(String(err.code || ""));
-  if (isPrismaError) {
-    console.error("[error]", err);
-    return res.status(500).json({ success: false, message: "Erreur serveur" });
-  }
-
-  const status = Number(err.statusCode || err.status);
-  if (err.message) {
-    return res
-      .status(status >= 400 && status < 600 ? status : 400)
-      .json({ success: false, message: err.message });
-  }
-
-  return res.status(500).json({ success: false, message: "Erreur serveur" });
-});
+// Gestionnaire d'erreurs JSON (multer, refus d'upload, Prisma, erreurs métier)
+app.use(require("./middlewares/errorHandler"));
 
 module.exports = app;
 

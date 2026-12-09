@@ -60,4 +60,12 @@ const otpVerifyLimiter = rateLimit({
   message: "Trop de tentatives de code. Réessayez dans 15 minutes.",
 });
 
-module.exports = { rateLimit, loginLimiter, passwordResetLimiter, otpVerifyLimiter };
+// Uploads : 60 envois / 15 min par utilisateur (incident 2026-12-09). Placé APRÈS auth, AVANT multer.
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  keyGenerator: (req) => `upload:${req.user?.userId ?? req.ip}`,
+  message: "Trop d'envois de fichiers. Réessayez dans quelques minutes.",
+});
+
+module.exports = { rateLimit, loginLimiter, passwordResetLimiter, otpVerifyLimiter, uploadLimiter };
