@@ -8,6 +8,8 @@ const notifications = require("../services/notifications.services");
 const realtime = require("../realtime");
 const path = require("path");
 const fs = require("fs");
+const { uploadDir } = require("../config/uploads");
+const { sendStoredFile } = require("../utils/sendStoredFile");
 
 function isNumericId(v) {
   return v !== null && v !== undefined && v !== "" && /^[0-9]+$/.test(String(v));
@@ -472,28 +474,15 @@ exports.download = async (req, res) => {
       return res.status(400).json({ success: false, message: "URL document invalide" });
     }
 
-    const uploadDir = path.join(process.cwd(), "uploads");
-    const filePath = path.join(uploadDir, filename);
+    // basename : le chemin ne peut pas sortir du dossier uploads, quelle que soit l'URL stockée.
+    const filePath = path.join(uploadDir(), filename);
 
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ success: false, message: "Fichier introuvable sur le serveur" });
     }
 
-    // Type déterminé par le serveur à partir de l'extension stockée (jamais le type déclaré par le client).
-    // Seuls PDF et images sont affichables en ligne ; tout le reste part en téléchargement brut.
-    const SAFE_INLINE_TYPES = { ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
-    const ext = path.extname(filename).toLowerCase();
-    const inlineType = SAFE_INLINE_TYPES[ext];
-    const safeName = String(doc.nom_fichier || filename).replace(/["\r\n]/g, "");
-
-    res.setHeader("Content-Type", inlineType || "application/octet-stream");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader(
-      "Content-Disposition",
-      `${inlineType ? "inline" : "attachment"}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
-    );
-
-    return res.sendFile(filePath);
+    // En-têtes défensifs (type fixé par le serveur, nosniff, CSP sandbox, inline seulement PDF/JPEG/PNG).
+    return sendStoredFile(res, filePath, doc.nom_fichier || filename);
   } catch (e) {
     return res.status(400).json({ success: false, message: e.message });
   }
