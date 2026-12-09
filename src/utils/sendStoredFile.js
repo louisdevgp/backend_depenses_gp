@@ -7,13 +7,17 @@ const { ALLOWED_UPLOAD_TYPES, typeForExtension } = require("../config/uploads");
 
 function contentDisposition(kind, displayName) {
   // Noms anciens en base : on retire aussi contrôles, invisibles et caractères de sens d'écriture.
+  // Array.from : coupe par caractère (un emoji n'est jamais tronqué en moitié invalide).
   const name =
-    String(displayName || "fichier")
-      .normalize("NFC")
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "_")
-      .replace(/["\\]/g, "")
-      .slice(0, 200) || "fichier";
+    Array.from(
+      String(displayName || "fichier")
+        .normalize("NFC")
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "_")
+        .replace(/["\\]/g, "")
+    )
+      .slice(0, 200)
+      .join("") || "fichier";
   const asciiFallback = name.replace(/[^\x20-\x7e]/g, "_");
   // RFC 5987 : « ' ( ) * » ne sont pas encodés par encodeURIComponent mais interdits dans filename*.
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());

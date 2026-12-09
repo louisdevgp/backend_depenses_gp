@@ -45,7 +45,8 @@ function cleanOriginalName(name) {
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f-\u009f\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF<>:"|?*]/g, "_")
     .trim();
-  return (cleaned || "fichier").slice(0, 255);
+  // Array.from : coupe par caractère (un emoji n'est jamais tronqué en moitié invalide).
+  return Array.from(cleaned || "fichier").slice(0, 255).join("");
 }
 
 /**

@@ -70,9 +70,10 @@ function resolveUploadsPathFromUrl(uploadUrl) {
   } catch {
     return null;
   }
+  if (!rel || rel.includes("\0")) return null; // « %00 » décodé, ou dossier racine lui-même
   const root = uploadDir();
   const full = path.resolve(root, rel);
-  if (full !== root && !full.startsWith(root + path.sep)) return null;
+  if (!full.startsWith(root + path.sep)) return null;
   return full;
 }
 

@@ -256,6 +256,16 @@ test("un PDF servi porte les en-têtes de sécurité et s'affiche en ligne", asy
   assert.match(res.headers.get("content-disposition"), /^inline; filename="Facture _t_\.pdf"; filename\*=UTF-8''Facture%20%C3%A9t%C3%A9\.pdf$/);
 });
 
+test("un nom long finissant par un emoji reste téléchargeable", async () => {
+  clearDisk();
+  fs.writeFileSync(path.join(TMP, "22222222-2222-4222-8222-222222222222.pdf"), PDF);
+  const nom = "a".repeat(199) + "\u{1F600}.pdf";
+  const res = await fetch(`${base}/fichier/22222222-2222-4222-8222-222222222222.pdf?nom=${encodeURIComponent(nom)}`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition"), /%F0%9F%98%80$/);
+  assert.equal(Array.from(upload._internals.cleanOriginalName("b".repeat(254) + "\u{1F600}x")).length, 255);
+});
+
 test("un ancien fichier hors liste blanche (.php, .html) part en téléchargement brut", async () => {
   clearDisk();
   fs.writeFileSync(path.join(TMP, "ancien.html"), HTML);
@@ -286,5 +296,7 @@ test("resolveUploadsPathFromUrl ne sort jamais du dossier uploads", () => {
   assert.equal(resolveUploadsPathFromUrl("/uploads/../.env"), null);
   assert.equal(resolveUploadsPathFromUrl("/uploads/%2e%2e/%2e%2e/etc/passwd"), null);
   assert.equal(resolveUploadsPathFromUrl("/etc/passwd"), null);
+  assert.equal(resolveUploadsPathFromUrl("/uploads/a%00.png"), null);
+  assert.equal(resolveUploadsPathFromUrl("/uploads/"), null);
   assert.equal(resolveUploadsPathFromUrl("/uploads/signatures/sig_a.png"), path.join(TMP, "signatures", "sig_a.png"));
 });
