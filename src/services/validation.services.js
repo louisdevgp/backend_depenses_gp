@@ -854,8 +854,10 @@ async function approveStep(stepId, userId, commentaire, signatureDataUrl = null,
       },
     });
 
+    // Securite : seul le DAF fixe le role d'arret du circuit. Un autre valideur (ou son delegue)
+    // ne peut pas raccourcir le circuit en envoyant validation_stop_role (audit release 2026-11-16, B1).
     const stopRole = normalizeValidationStopRole(
-      extra?.validation_stop_role || step?.demandes_paiement?.validation_stop_role
+      (roleUpper === "DAF" ? extra?.validation_stop_role : null) || step?.demandes_paiement?.validation_stop_role
     );
     const shouldStopAfterCurrent = stopRole && normalizeRoleName(step.role_name) === stopRole;
 
@@ -2152,7 +2154,12 @@ async function startSignature(stepId, userId, payload = {}) {
 
   const signaturePayload = {
     commentaire: commentaireTrimmed || null,
-    extra: payload || {},
+    // validation_stop_role n'est conserve que pour l'etape DAF (audit release 2026-11-16, B1).
+    extra: (() => {
+      const base = { ...(payload || {}) };
+      if (roleUpper !== "DAF") delete base.validation_stop_role;
+      return base;
+    })(),
     signer_user_id: Number(userId),
     signer_agent_id: Number(agent.id),
     signer_email: email,

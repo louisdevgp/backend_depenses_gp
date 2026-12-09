@@ -1,4 +1,10 @@
-const { getArchivePrisma, archiveTable: table } = require("../config/archivePrisma");
+const { Prisma } = require("@prisma/client");
+const { getArchivePrisma, archiveTable } = require("../config/archivePrisma");
+
+// Requêtes SQL : toujours $queryRaw tagué (valeurs paramétrées par Prisma).
+// Seuls les noms de base/table passent par Prisma.raw, après validation par regex
+// dans archiveTable() (/^[a-zA-Z0-9_]+$/) — jamais une entrée utilisateur.
+const table = (name) => Prisma.raw(archiveTable(name));
 
 function toNumber(value, fallback = 0) {
   const n = Number(value);
@@ -26,32 +32,27 @@ function cleanRows(rows) {
 }
 
 async function listDemandes(query = {}) {
-  const where = ["d.deleted_at IS NULL"];
-  const params = [];
+  const where = [Prisma.sql`d.deleted_at IS NULL`];
 
   if (query.statut) {
-    where.push("d.statut = ?");
-    params.push(String(query.statut));
+    where.push(Prisma.sql`d.statut = ${String(query.statut)}`);
   }
   if (query.q) {
-    where.push("(d.motif LIKE ? OR d.beneficiaire LIKE ? OR a.nom LIKE ?)");
     const q = `%${String(query.q).trim()}%`;
-    params.push(q, q, q);
+    where.push(Prisma.sql`(d.motif LIKE ${q} OR d.beneficiaire LIKE ${q} OR a.nom LIKE ${q})`);
   }
   if (query.beneficiaire) {
-    where.push("d.beneficiaire LIKE ?");
-    params.push(`%${String(query.beneficiaire).trim()}%`);
+    const beneficiaire = `%${String(query.beneficiaire).trim()}%`;
+    where.push(Prisma.sql`d.beneficiaire LIKE ${beneficiaire}`);
   }
   if (query.dateStart) {
-    where.push("DATE(d.date_creation) >= ?");
-    params.push(String(query.dateStart).slice(0, 10));
+    where.push(Prisma.sql`DATE(d.date_creation) >= ${String(query.dateStart).slice(0, 10)}`);
   }
   if (query.dateEnd) {
-    where.push("DATE(d.date_creation) <= ?");
-    params.push(String(query.dateEnd).slice(0, 10));
+    where.push(Prisma.sql`DATE(d.date_creation) <= ${String(query.dateEnd).slice(0, 10)}`);
   }
 
-  const sql = `
+  const rows = await getArchivePrisma().$queryRaw`
     SELECT
       d.id,
       d.agent_id,
@@ -98,11 +99,10 @@ async function listDemandes(query = {}) {
       GROUP BY p.demande_id
     ) dp ON dp.demande_id = d.id
     LEFT JOIN ${table("achats")} ac ON ac.demande_id = d.id
-    WHERE ${where.join(" AND ")}
+    WHERE ${Prisma.join(where, " AND ")}
     ORDER BY d.date_creation DESC, d.id DESC
   `;
 
-  const rows = await getArchivePrisma().$queryRawUnsafe(sql, ...params);
   return cleanRows(rows).map((row) => ({
     ...row,
     montant: toNumber(row.montant),
@@ -122,26 +122,25 @@ async function getDemande(id) {
     throw err;
   }
 
-  const demandes = await getArchivePrisma().$queryRawUnsafe(
-    `
-      SELECT
-        d.*,
-        a.nom AS agent_nom,
-        a.fonction AS agent_fonction,
-        e.nom AS entite_nom,
-        s.nom AS section_nom,
-        sup.nom AS superieur_nom,
-        sup.fonction AS superieur_fonction
-      FROM ${table("demandes_paiement")} d
-      LEFT JOIN ${table("agents")} a ON a.id = d.agent_id
-      LEFT JOIN ${table("agents")} sup ON sup.id = a.superieur_id
-      LEFT JOIN ${table("entites")} e ON e.id = a.entite_id
-      LEFT JOIN ${table("sections")} s ON s.id = a.section_id
-      WHERE d.id = ?
-      LIMIT 1
-    `,
-    demandeId
-  );
+  const db = getArchivePrisma();
+
+  const demandes = await db.$queryRaw`
+    SELECT
+      d.*,
+      a.nom AS agent_nom,
+      a.fonction AS agent_fonction,
+      e.nom AS entite_nom,
+      s.nom AS section_nom,
+      sup.nom AS superieur_nom,
+      sup.fonction AS superieur_fonction
+    FROM ${table("demandes_paiement")} d
+    LEFT JOIN ${table("agents")} a ON a.id = d.agent_id
+    LEFT JOIN ${table("agents")} sup ON sup.id = a.superieur_id
+    LEFT JOIN ${table("entites")} e ON e.id = a.entite_id
+    LEFT JOIN ${table("sections")} s ON s.id = a.section_id
+    WHERE d.id = ${demandeId}
+    LIMIT 1
+  `;
   const demande = cleanRow(demandes?.[0]);
   if (!demande) {
     const err = new Error("Demande archive V1 introuvable");
@@ -150,55 +149,43 @@ async function getDemande(id) {
   }
 
   const [validations, paiements, proformas, achat] = await Promise.all([
-    getArchivePrisma().$queryRawUnsafe(
-      `
-        SELECT
-          v.*,
-          u.id AS valideur_user_id,
-          u.email AS valideur_email,
-          u.agent_id AS valideur_agent_id,
-          a.nom AS valideur_nom,
-          a.fonction AS valideur_fonction,
-          e.nom AS valideur_entite_nom,
-          s.nom AS valideur_section_nom
-        FROM ${table("validations")} v
-        LEFT JOIN ${table("utilisateurs")} u ON u.id = v.valideur_id
-        LEFT JOIN ${table("agents")} a ON a.id = u.agent_id
-        LEFT JOIN ${table("entites")} e ON e.id = a.entite_id
-        LEFT JOIN ${table("sections")} s ON s.id = a.section_id
-        WHERE v.demande_id = ?
-        ORDER BY v.date_validation ASC, v.id ASC
-      `,
-      demandeId
-    ),
-    getArchivePrisma().$queryRawUnsafe(
-      `
-        SELECT p.*
-        FROM ${table("paiements")} p
-        WHERE p.demande_id = ?
-        ORDER BY p.date_paiement ASC, p.id ASC
-      `,
-      demandeId
-    ),
-    getArchivePrisma().$queryRawUnsafe(
-      `
-        SELECT *
-        FROM ${table("proformas")}
-        WHERE demande_id = ?
-        ORDER BY date_ajout ASC, id ASC
-      `,
-      demandeId
-    ),
-    getArchivePrisma().$queryRawUnsafe(
-      `
-        SELECT ac.*, a.nom AS acheteur_nom, a.fonction AS acheteur_fonction
-        FROM ${table("achats")} ac
-        LEFT JOIN ${table("agents")} a ON a.id = ac.acheteur_id
-        WHERE ac.demande_id = ?
-        LIMIT 1
-      `,
-      demandeId
-    ),
+    db.$queryRaw`
+      SELECT
+        v.*,
+        u.id AS valideur_user_id,
+        u.email AS valideur_email,
+        u.agent_id AS valideur_agent_id,
+        a.nom AS valideur_nom,
+        a.fonction AS valideur_fonction,
+        e.nom AS valideur_entite_nom,
+        s.nom AS valideur_section_nom
+      FROM ${table("validations")} v
+      LEFT JOIN ${table("utilisateurs")} u ON u.id = v.valideur_id
+      LEFT JOIN ${table("agents")} a ON a.id = u.agent_id
+      LEFT JOIN ${table("entites")} e ON e.id = a.entite_id
+      LEFT JOIN ${table("sections")} s ON s.id = a.section_id
+      WHERE v.demande_id = ${demandeId}
+      ORDER BY v.date_validation ASC, v.id ASC
+    `,
+    db.$queryRaw`
+      SELECT p.*
+      FROM ${table("paiements")} p
+      WHERE p.demande_id = ${demandeId}
+      ORDER BY p.date_paiement ASC, p.id ASC
+    `,
+    db.$queryRaw`
+      SELECT *
+      FROM ${table("proformas")}
+      WHERE demande_id = ${demandeId}
+      ORDER BY date_ajout ASC, id ASC
+    `,
+    db.$queryRaw`
+      SELECT ac.*, a.nom AS acheteur_nom, a.fonction AS acheteur_fonction
+      FROM ${table("achats")} ac
+      LEFT JOIN ${table("agents")} a ON a.id = ac.acheteur_id
+      WHERE ac.demande_id = ${demandeId}
+      LIMIT 1
+    `,
   ]);
 
   const paiementRows = cleanRows(paiements);
@@ -206,31 +193,26 @@ async function getDemande(id) {
   let documentsPaiement = [];
   if (paiementIds.length) {
     documentsPaiement = cleanRows(
-      await getArchivePrisma().$queryRawUnsafe(
-        `
-          SELECT *
-          FROM ${table("documents_paiements")}
-          WHERE paiement_id IN (${paiementIds.map(() => "?").join(",")})
-          ORDER BY date_ajout ASC, id ASC
-        `,
-        ...paiementIds
-      )
+      await db.$queryRaw`
+        SELECT *
+        FROM ${table("documents_paiements")}
+        WHERE paiement_id IN (${Prisma.join(paiementIds)})
+        ORDER BY date_ajout ASC, id ASC
+      `
     );
   }
 
   const achatRow = cleanRow(achat?.[0]) || null;
   let preuvesAchat = [];
   if (achatRow?.id) {
+    const achatId = Number(achatRow.id);
     preuvesAchat = cleanRows(
-      await getArchivePrisma().$queryRawUnsafe(
-        `
-          SELECT *
-          FROM ${table("preuves_achat")}
-          WHERE achat_id = ?
-          ORDER BY date_ajout ASC, id ASC
-        `,
-        Number(achatRow.id)
-      )
+      await db.$queryRaw`
+        SELECT *
+        FROM ${table("preuves_achat")}
+        WHERE achat_id = ${achatId}
+        ORDER BY date_ajout ASC, id ASC
+      `
     );
   }
 
@@ -247,7 +229,7 @@ async function getDemande(id) {
 }
 
 async function getStats() {
-  const rows = await getArchivePrisma().$queryRawUnsafe(`
+  const rows = await getArchivePrisma().$queryRaw`
     SELECT
       COUNT(*) AS total,
       SUM(CASE WHEN statut = 'rejete' THEN 1 ELSE 0 END) AS rejetees,
@@ -255,7 +237,7 @@ async function getStats() {
       SUM(CASE WHEN statut = 'validation_entite_generale' THEN 1 ELSE 0 END) AS validation_generale
     FROM ${table("demandes_paiement")}
     WHERE deleted_at IS NULL
-  `);
+  `;
   const row = cleanRow(rows?.[0] || {});
   return {
     total: toNumber(row.total),

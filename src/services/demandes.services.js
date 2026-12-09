@@ -216,10 +216,11 @@ async function assertCanEditDemande({ user, demande, action = "Modification", al
     throw withStatusCode(new Error(`${action} non autorisee`), 403);
   }
 
+  // Demandeur sans compte utilisateur : seule la comparaison par id AGENT est valable
+  // (demandeur_id est un id agent ; le comparer à un id utilisateur ouvrait un IDOR — audit release 2026-11-16, I3).
   const demandeurId = Number(demande.demandeur_id);
   const isOwnerByAgentId = Number.isFinite(demandeurId) && demandeurId === Number(agent.id);
-  const isOwnerByUserId = Number.isFinite(demandeurId) && demandeurId === Number(actorUserId);
-  if (isOwnerByAgentId || isOwnerByUserId) {
+  if (isOwnerByAgentId) {
     return {
       agent,
       isAdmin: false,
@@ -2142,8 +2143,9 @@ exports.update = async (user, idOrUuid, payload) => {
           Number.isFinite(quantite) && Number.isFinite(prix_unitaire) ? Number(quantite) * Number(prix_unitaire) : null;
 
         if (it.id) {
-          await tx.demande_items.update({
-            where: { id: Number(it.id) },
+          // L'article doit appartenir à CETTE demande (sinon IDOR sur les articles d'autres demandes — audit release 2026-11-16, I1).
+          const updated = await tx.demande_items.updateMany({
+            where: { id: Number(it.id), demande_id: demande.id },
             data: {
               designation,
               quantite: quantite || 1,
@@ -2153,6 +2155,9 @@ exports.update = async (user, idOrUuid, payload) => {
               total_ligne: total_ligne != null ? String(total_ligne) : null,
             },
           });
+          if (updated.count !== 1) {
+            throw withStatusCode(new Error("Article invalide pour cette demande"), 400);
+          }
         } else {
           await tx.demande_items.create({
             data: {
