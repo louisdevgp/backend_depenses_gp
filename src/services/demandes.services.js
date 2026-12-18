@@ -1816,7 +1816,7 @@ exports.listDemandes = async (user, query) => {
 
   return prisma.demandes_paiement.findMany({
     where,
-    orderBy: { created_at: "desc" },
+    orderBy: [{ updated_at: "desc" }, { id: "desc" }], // dernière activité en premier
     include: {
       agents_demandes_paiement_acheteur_idToagents: {
         include: { users: true, directions: true, departements: true, services: true, roles: true },
@@ -1846,7 +1846,7 @@ exports.listMyDemandes = async (user) => {
         { created_by_id: agent.id },
       ],
     },
-    orderBy: { created_at: "desc" },
+    orderBy: [{ updated_at: "desc" }, { id: "desc" }], // dernière activité en premier
     include: {
       agents_demandes_paiement_acheteur_idToagents: { include: { users: true, roles: true } },
       agents_demandes_paiement_achat_decision_par_idToagents: { include: { users: true, roles: true } },
@@ -1868,7 +1868,7 @@ exports.listByDemandeur = async (user, demandeurId) => {
   const baseWhere = { deleted_at: null, demandeur_id: Number(demandeurId) };
   return prisma.demandes_paiement.findMany({
     where: accessWhere ? { AND: [baseWhere, accessWhere] } : baseWhere,
-    orderBy: { created_at: "desc" },
+    orderBy: [{ updated_at: "desc" }, { id: "desc" }], // dernière activité en premier
     include: {
       agents_demandes_paiement_acheteur_idToagents: { include: { users: true, roles: true } },
       agents_demandes_paiement_achat_decision_par_idToagents: { include: { users: true, roles: true } },

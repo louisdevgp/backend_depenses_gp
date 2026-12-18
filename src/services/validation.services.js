@@ -543,7 +543,7 @@ async function setDemandeStageFromCurrentStep(tx, demandeId) {
   if (!current) {
     await tx.demandes_paiement.update({
       where: { id: Number(demandeId) },
-      data: { statut: "approuvee" },
+      data: { statut: "approuvee", updated_at: new Date() },
     });
     return { statut: "approuvee" };
   }
@@ -551,7 +551,7 @@ async function setDemandeStageFromCurrentStep(tx, demandeId) {
   const newStatut = toStageStatus(current.role_name);
   await tx.demandes_paiement.update({
     where: { id: Number(demandeId) },
-    data: { statut: newStatut },
+    data: { statut: newStatut, updated_at: new Date() },
   });
 
   return { statut: newStatut, current_role: current.role_name, current_level: current.level };
@@ -612,7 +612,8 @@ async function getPendingForUser(userId) {
       agents_validation_steps_validator_idToagents: { include: { users: { select: { email: true } } } },
       agents_validation_steps_validated_by_idToagents: { include: { users: { select: { email: true } } } },
     },
-    orderBy: { id: "desc" },
+    // La plus recemment arrivee chez le valideur en premier.
+    orderBy: [{ updated_at: "desc" }, { id: "desc" }],
   });
 
   return steps.map(withDgaDafValidationSummary);
@@ -1117,7 +1118,7 @@ async function rejectStep(stepId, userId, commentaire) {
 
     await tx.demandes_paiement.update({
       where: { id: step.demande_id },
-      data: { statut: "rejete" },
+      data: { statut: "rejete", updated_at: new Date() },
     });
 
     const demandeurUser = step.demandes_paiement?.agents_demandes_paiement_demandeur_idToagents?.users;
