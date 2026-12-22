@@ -6,10 +6,11 @@ const upload = require("../middlewares/upload.middleware");
 const { uploadLimiter } = require("../middlewares/rateLimit.middleware");
 const ctrl = require("../controllers/demandes.controllers");
 const P = require("../constants/permissions");
-const requireSignatureFlow = require("../middlewares/requireSignatureFlow.middleware");
 
 // CRUD
-router.post("/", auth, requireSignatureFlow, requirePermission([P.DEMANDE_CREATE, P.DEMANDE_CREATE_FOR_AGENT]), ctrl.create);
+// Creation directe autorisee : le front cree les demandes via cette route (pas de parcours signe a la creation).
+// La signature reste exigee pour validation, paiement, reception et visas.
+router.post("/", auth, requirePermission([P.DEMANDE_CREATE, P.DEMANDE_CREATE_FOR_AGENT]), ctrl.create);
 router.post(
   "/signature/start",
   auth,

@@ -1,5 +1,7 @@
-// Les actions engageantes (création de demande, validation, paiement, réception, visas) doivent passer
+// Les actions engageantes (validation, paiement, réception, visas) doivent passer
 // par le parcours signé : /signature/start (OTP hebdomadaire) -> Firma -> /signature/complete.
+// Exception décidée le 2026-12-22 : la création de demande (POST /api/demandes) reste directe,
+// le front n'utilisant pas /demandes/signature/*. À réévaluer (cf. SECURITE_PHASE0.md #8).
 // Les routes "directes" équivalentes ne restent utilisables que si on l'autorise explicitement
 // (environnement sans Firma) via ALLOW_ACTIONS_WITHOUT_SIGNATURE=1.
 
